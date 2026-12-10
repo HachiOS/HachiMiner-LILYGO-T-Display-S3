@@ -1,4 +1,4 @@
-# HachiOS Windows installer preview; no elevated privileges needed.
+# HachiMiner Windows installer preview; no elevated privileges needed.
 # Downloads exact, hash-pinned upstream tools and firmware. No automatic erase.
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -69,13 +69,13 @@ function Probe([string]$Port) {
 }
 try {
     Clear-Host
-    Say 'HACHI / HachiOS S3 Windows installer - DEVELOPMENT PREVIEW'
+    Say 'HACHI / HachiMiner S3 Windows installer - DEVELOPMENT PREVIEW'
     Write-Host "Firmware $version | ESP32-S3 | 16 MB flash / 8 MB PSRAM"
     Write-Host 'Only the standard LILYGO T-Display-S3 is supported. Other boards may have identical chips.'
     Write-Host 'Experimental firmware; source/licensing and final release validation are pending.'
     if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw 'This preview supports x64 Windows only.' }
     if ((Read-Host 'Confirm you have the correct spare LILYGO T-Display-S3. Type YES') -cne 'YES') { throw 'Cancelled.' }
-    $root = Join-Path $env:LOCALAPPDATA 'HachiOS\Installer'
+    $root = Join-Path $env:LOCALAPPDATA 'HachiMiner\Installer'
     $cache = Join-Path $root 'Downloads'
     $run = Join-Path $root ('Runs\' + [Guid]::NewGuid().ToString())
     New-Item -ItemType Directory -Path $cache,$run -Force | Out-Null
@@ -141,7 +141,7 @@ try {
     }
     $null = RunTool $script:esp $args
     Say 'Flash command completed successfully. This does not prove that firmware has booted.'
-    Write-Host 'Unplug and reconnect without holding BOOT. Look for the HachiOS screen.'
+    Write-Host 'Unplug and reconnect without holding BOOT. Look for the HachiOS screen (legacy branding in this pinned beta).'
     Write-Host 'On first boot, join the HACHI-MOCHI-* Wi-Fi network and open http://192.168.4.1/ if shown.'
     Write-Host 'Use a public Bitcoin receiving address, never a wallet seed phrase.'
     Say "Installation log: $script:log"

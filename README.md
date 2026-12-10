@@ -1,10 +1,12 @@
-# HachiOS — LILYGO T-Display-S3
+# HachiMiner — LILYGO T-Display-S3
 
-HachiOS is experimental Bitcoin SHA-256d solo-mining firmware for the LILYGO T-Display-S3.
+HachiMiner is experimental Bitcoin SHA-256d solo-mining firmware for the LILYGO T-Display-S3.
 
 ## Release status
 
-**v0.1.0-beta.1 — undergoing installation qualification.** No approved firmware download is available yet. This repository is the public home of the S3 edition; release assets will be published after hardware validation and release review.
+**v0.1.0-beta.1 — undergoing installation qualification.** The historical HachiOS beta is available as a pre-release for testing only; it is not approved for general distribution. This repository is the public home of the S3 edition; release assets will be published after hardware validation and release review.
+
+**Naming transition:** HachiMiner was previously called HachiOS. Existing v0.1.0-beta.1 files and tags retain their original name and hashes; the next qualified build will carry the HachiMiner name.
 
 ## Compatibility
 

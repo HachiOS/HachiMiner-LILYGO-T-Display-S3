@@ -16,9 +16,9 @@ jobs:
         run: |
           $tokens = $null
           $errors = $null
-          $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'installer/Install-HachiOS.ps1').Path,[ref]$tokens,[ref]$errors)
+          $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'installer/Install-HachiMiner.ps1').Path,[ref]$tokens,[ref]$errors)
           if ($errors.Count -gt 0) { $errors | Format-List; throw 'PowerShell parse errors' }
-          if (-not (Test-Path 'installer/Install-HachiOS.bat')) { throw 'Missing launcher' }
+          if (-not (Test-Path 'installer/Install-HachiMiner.bat')) { throw 'Missing launcher' }
       - name: Verify exact firmware asset and image hashes
         shell: powershell
         run: |
