@@ -1,0 +1,76 @@
+name: Web installer preview
+on:
+  push:
+    branches: ['installer/web-preview']
+  pull_request:
+    paths: ['web-installer/**', '.github/workflows/web-installer.yml']
+  workflow_dispatch:
+    inputs:
+      deploy_preview:
+        description: 'Deploy experimental web installer to GitHub Pages (after review)'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build verified static installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p site/firmware site/vendor site/licenses
+          cp web-installer/{index.html,style.css,app.js} site/
+          node --input-type=module --check < site/app.js
+          curl --fail --location --silent --show-error 'https://github.com/HachiOS/HachiMiner-LILYGO-T-Display-S3/releases/download/v0.1.0-beta.1/HachiOS-S3-v0.1.0-beta.1-firmware-STAGED.zip' -o firmware.zip
+          echo 'd45e2438b4440b38828e34b18bfdc4a8f8e914f7c8eb83f55317eee67ea69691  firmware.zip' | sha256sum -c -
+          unzip -q firmware.zip -d extracted
+          python3 - <<'PY'
+          import hashlib,json,pathlib,shutil
+          root=pathlib.Path('extracted')
+          m=json.loads((root/'manifest.json').read_text())
+          assert m['chipFamily']=='ESP32-S3' and m['flash_bytes']==16777216
+          expected={'bootloader.bin':0,'partitions.bin':32768,'boot_app0.bin':57344,'firmware.bin':65536}
+          assert len(m['parts'])==4
+          for p in m['parts']:
+              assert expected.pop(p['path'])==p['offset']
+              f=root/p['path']; data=f.read_bytes()
+              assert len(data)==p['bytes'] and hashlib.sha256(data).hexdigest()==p['sha256']
+              shutil.copyfile(f,pathlib.Path('site/firmware')/f.name)
+          assert not expected
+          shutil.copyfile(root/'manifest.json','site/firmware/manifest.json')
+          PY
+          npm pack esptool-js@0.7.1 --ignore-scripts --pack-destination .
+          tar -xzf esptool-js-0.7.1.tgz
+          cp package/bundle.js site/vendor/esptool.js
+          cp package/LICENSE* site/licenses/
+          if test -f package/NOTICE; then cp package/NOTICE site/licenses/; fi
+          printf '<!doctype html><meta charset=utf-8><title>Flasher notices</title><h1>Espressif esptool-js 0.7.1</h1><p>Apache-2.0. See <a href="https://github.com/espressif/esptool-js/tree/v0.7.1">upstream source and license</a>. Bundled dependency review pending.</p>' > site/licenses/index.html
+          touch site/.nojekyll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hachiminer-web-preview
+          path: site
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy_preview && github.ref == 'refs/heads/main'
+        with:
+          path: site
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_preview && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy preview
+        id: deployment
+        uses: actions/deploy-pages@v4
