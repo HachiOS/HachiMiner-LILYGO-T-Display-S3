@@ -1,0 +1,53 @@
+name: Windows installer preview checks
+on:
+  push:
+    branches: ['installer/**']
+  pull_request:
+    paths: ['installer/**', '.github/workflows/installer-preview.yml']
+permissions:
+  contents: read
+jobs:
+  syntax-and-assets:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse with Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          $tokens = $null
+          $errors = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path 'installer/Install-HachiOS.ps1').Path,[ref]$tokens,[ref]$errors)
+          if ($errors.Count -gt 0) { $errors | Format-List; throw 'PowerShell parse errors' }
+          if (-not (Test-Path 'installer/Install-HachiOS.bat')) { throw 'Missing launcher' }
+      - name: Verify exact firmware asset and image hashes
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://github.com/HachiOS/HachiOS-LILYGO-T-Display-S3/releases/download/v0.1.0-beta.1/HachiOS-S3-v0.1.0-beta.1-firmware-STAGED.zip'
+          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile firmware.zip
+          if ((Get-FileHash firmware.zip -Algorithm SHA256).Hash -ne 'd45e2438b4440b38828e34b18bfdc4a8f8e914f7c8eb83f55317eee67ea69691') { throw 'Firmware archive hash mismatch' }
+          Expand-Archive firmware.zip payload
+          $manifest = Get-Content payload/manifest.json -Raw | ConvertFrom-Json
+          if ($manifest.flash_bytes -ne 16777216 -or $manifest.chipFamily -ne 'ESP32-S3' -or $manifest.parts.Count -ne 4) { throw 'Unexpected manifest' }
+          $expected = @{ 'bootloader.bin'=0; 'partitions.bin'=32768; 'boot_app0.bin'=57344; 'firmware.bin'=65536 }
+          foreach ($part in $manifest.parts) {
+            if (-not $expected.ContainsKey($part.path) -or $expected[$part.path] -ne $part.offset) { throw 'Unexpected flash address' }
+            $p = Join-Path payload $part.path
+            if ((Get-Item $p).Length -ne $part.bytes -or (Get-FileHash $p -Algorithm SHA256).Hash -ne $part.sha256) { throw 'Image verification failed' }
+            $expected.Remove($part.path)
+          }
+          if ($expected.Count -ne 0) { throw 'Missing image' }
+      - name: Verify pinned upstream tools and executable layout
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/espressif/esptool/releases/download/v5.3.0/esptool-v5.3.0-windows-amd64.zip' -OutFile esptool.zip
+          if ((Get-FileHash esptool.zip -Algorithm SHA256).Hash -ne 'c86e30586e559f0ae5b41a828f21b4c69a7fc11a194e09391f5a2e31952b2471') { throw 'Upstream archive hash mismatch' }
+          Expand-Archive esptool.zip tools
+          $esp = @(Get-ChildItem tools -Recurse -File -Filter esptool.exe)
+          $fuse = @(Get-ChildItem tools -Recurse -File -Filter espefuse.exe)
+          if ($esp.Count -ne 1 -or $fuse.Count -ne 1) { throw 'Unexpected tool layout' }
+          & $esp[0].FullName version
+          if ($LASTEXITCODE -ne 0) { throw 'esptool failed to launch' }
+          & $fuse[0].FullName --help
+          if ($LASTEXITCODE -ne 0) { throw 'espefuse failed to launch' }
