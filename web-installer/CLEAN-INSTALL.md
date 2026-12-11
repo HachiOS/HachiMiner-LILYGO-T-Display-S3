@@ -1,0 +1,9 @@
+# Clean install and automatic deployment
+
+Every install erases the entire 16 MB SPI flash, after verifying all four image hashes and confirming device compatibility and backup choice. No eFuses are modified. The installer explicitly calls eraseFlash before writeFlash and stops on an erase error. Readback verifies all four images. Pool-side records and externally stored collector data are unaffected. Physical validation required.
+
+The published HTML and asset URLs are stamped with the workflow commit/run ID; an idle installer checks site-version.json on startup, focus and every 30 seconds while visible, automatically navigating to the new version when detected. It never refreshes during an active serial session/installation or on the completion screen. Previously loaded versions that predate this feature must be reopened/refreshed once; GitHub Pages CDN propagation may delay visibility.
+
+Main pushes affecting web-installer or its workflow deploy automatically. The already public pinned e1354c2 experimental candidate is retained by default. To disable experimental on subsequent automatic deployments, set repository Actions variable HACHI_EXPERIMENTAL_DISABLED to true; manually deploy without publish_experimental to remove it immediately. Manual deployments otherwise retain the existing explicit checkbox. The pinned candidate archive is verified each time; the previously published copy can be used if the private artifact has expired. This does not publish arbitrary private development builds: promote a reviewed firmware by updating the pinned artifact ID, SHA, size, labels and URLs together in the installer repo. Redistribution review remains outstanding, and no new private candidate is automatically released.
+
+Tests: node web-installer/test-clean-flash.mjs. CI checks syntax, mock erase/write ordering and failure gates, exact archive and image checksums before deploying.

@@ -1,7 +1,8 @@
 name: Web installer preview
 on:
   push:
-    branches: ['installer/web-preview']
+    branches: ['main', 'installer/web-preview']
+    paths: ['web-installer/**', '.github/workflows/web-installer.yml']
   pull_request:
     paths: ['web-installer/**', '.github/workflows/web-installer.yml']
   workflow_dispatch:
@@ -16,6 +17,9 @@ on:
         default: false
 permissions:
   contents: read
+concurrency:
+  group: web-installer-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -29,7 +33,11 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p site/firmware site/vendor site/licenses
-          cp web-installer/{index.html,style.css,app.js,candidate.js} site/
+          cp web-installer/{index.html,style.css,app.js,candidate.js,clean-flash.mjs} site/
+          node web-installer/test-clean-flash.mjs
+          BUILD_ID="${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          sed -i "s/__BUILD_ID__/$BUILD_ID/g" site/index.html site/app.js
+          printf '{"build":"%s"}\n' "$BUILD_ID" > site/site-version.json
           node --input-type=module --check < site/app.js
           node --input-type=module --check < site/candidate.js
           curl --fail --location --silent --show-error 'https://github.com/HachiOS/HachiMiner-LILYGO-T-Display-S3/releases/download/v0.1.0-beta.1/HachiOS-S3-v0.1.0-beta.1-firmware-STAGED.zip' -o firmware.zip
@@ -58,7 +66,7 @@ jobs:
           printf '<!doctype html><meta charset=utf-8><title>Flasher notices</title><h1>Espressif esptool-js 0.7.1</h1><p>Apache-2.0. See <a href="https://github.com/espressif/esptool-js/tree/v0.7.1">upstream source and license</a>. Bundled dependency review pending.</p>' > site/licenses/index.html
           touch site/.nojekyll
       - name: Retrieve and verify exact experimental artifact
-        if: github.event_name == 'workflow_dispatch' && inputs.deploy_preview && inputs.publish_experimental && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && ((github.event_name == 'push' && vars.HACHI_EXPERIMENTAL_DISABLED != 'true') || (github.event_name == 'workflow_dispatch' && inputs.deploy_preview && inputs.publish_experimental))
         env:
           ARTIFACT_READ_TOKEN: ${{ secrets.HACHI_ARTIFACT_READ_TOKEN }}
         shell: bash
@@ -70,7 +78,7 @@ jobs:
             -H "Authorization: Bearer $ARTIFACT_READ_TOKEN" \
             -H 'Accept: application/vnd.github+json' \
             'https://api.github.com/repos/HachiOS/HachiOS-mini/actions/artifacts/16472896698/zip' \
-            -o site/experimental/e1354c2.zip
+            -o site/experimental/e1354c2.zip || curl --fail --silent --show-error --location 'https://hachios.github.io/HachiMiner-LILYGO-T-Display-S3/experimental/e1354c2.zip' -o site/experimental/e1354c2.zip
           echo 'f644298b919d96301e28a9ee535b64b6a92bcd973ffdb5f9f17a9878fb524c7a  site/experimental/e1354c2.zip' | sha256sum -c -
           node --input-type=module <<'JS'
           import { readFile } from 'node:fs/promises';
@@ -85,11 +93,11 @@ jobs:
           name: hachiminer-web-preview
           path: site
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name == 'workflow_dispatch' && inputs.deploy_preview && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_preview))
         with:
           path: site
   deploy:
-    if: github.event_name == 'workflow_dispatch' && inputs.deploy_preview && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_preview))
     needs: build
     runs-on: ubuntu-latest
     permissions:

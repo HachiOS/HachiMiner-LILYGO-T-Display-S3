@@ -1,5 +1,8 @@
-import { ESPLoader, Transport } from './vendor/esptool.js';
-import { unpackCandidate } from './candidate.js';
+import { ESPLoader, Transport } from './vendor/esptool.js?v=__BUILD_ID__';
+import { unpackCandidate } from './candidate.js?v=__BUILD_ID__';
+import { cleanFlash } from './clean-flash.mjs?v=__BUILD_ID__';
+const BUILD='__BUILD_ID__';
+const assetURL=path=>path+'?v='+encodeURIComponent(BUILD);
 const $ = id => document.getElementById(id);
 const originalParts = [
  ['bootloader.bin',0,20208,'12c9a10fef2d95a3f6d74dc6089fa8fedc51a77a487be834c9207b8c687b8761'],
@@ -16,7 +19,7 @@ function state(){ $('fetchExperimental').disabled=busy||verified||!isSecureConte
 function message(s){$('status').textContent=s;}
 function progress(p,s){$('progress').value=p;$('progressText').textContent=s;}
 async function close(){try{if(transport&&port?.readable)await transport.disconnect();}catch(e){log('Disconnect: '+e+'\n');}transport=loader=port=undefined;verified=false;backed=false;$('saved').checked=false;$('skip').checked=false;$('ready').hidden=true;$('backupConfirm').hidden=true;$('backupLink').hidden=true;if(backupURL){URL.revokeObjectURL(backupURL);backupURL=undefined;}state();}
-async function prepare(){busy=true;available=false;candidate=false;parts=originalParts;state();$('selectedFirmware').textContent='Firmware: original HachiOS v0.1.0-beta.1';$('setupSSID').textContent='HACHI-MOCHI-…';$('workerHint').hidden=true;try{if(!isSecureContext||!navigator.serial||!crypto.subtle)throw Error('Open this HTTPS page in desktop Google Chrome or Microsoft Edge.');files=await Promise.all(parts.map(async ([name,address,size,hash])=>{const r=await fetch('firmware/'+name,{cache:'no-cache'});if(!r.ok)throw Error('Firmware unavailable: '+name);const data=new Uint8Array(await r.arrayBuffer());if(data.length!==size||await sha(data)!==hash)throw Error('Firmware integrity check failed: '+name);return {data,address};}));available=true;message('Firmware verified. Connect your board to begin.');}catch(e){message(e.message);}finally{busy=false;state();}}
+async function prepare(){busy=true;available=false;candidate=false;parts=originalParts;state();$('selectedFirmware').textContent='Firmware: original HachiOS v0.1.0-beta.1';$('setupSSID').textContent='HACHI-MOCHI-…';$('workerHint').hidden=true;try{if(!isSecureContext||!navigator.serial||!crypto.subtle)throw Error('Open this HTTPS page in desktop Google Chrome or Microsoft Edge.');files=await Promise.all(parts.map(async ([name,address,size,hash])=>{const r=await fetch(assetURL('firmware/'+name),{cache:'no-store'});if(!r.ok)throw Error('Firmware unavailable: '+name);const data=new Uint8Array(await r.arrayBuffer());if(data.length!==size||await sha(data)!==hash)throw Error('Firmware integrity check failed: '+name);return {data,address};}));available=true;message('Firmware verified. Connect your board to begin.');}catch(e){message(e.message);}finally{busy=false;state();}}
 async function connect(){busy=true;state();$('finish').hidden=true;try{
  port=await navigator.serial.requestPort();transport=new Transport(port,false);loader=new ESPLoader({transport,baudrate:115200,terminal});
  message('Identifying the connected chip…');await loader.detectChip();
@@ -35,7 +38,17 @@ async function connect(){busy=true;state();$('finish').hidden=true;try{
  $('ready').hidden=false;message('Compatible chip detected. Confirm backup choice and install.');progress(0,'Ready.');
  }catch(e){await close();message('Stopped: '+e.message+' No firmware written. Reconnect normally if needed.');}finally{busy=false;state();}}
 async function backup(){busy=true;state();try{progress(0,'Reading original flash (1 of 2)…');const a=await loader.readFlash(0,16777216);if(a.length!==16777216)throw Error('Backup size mismatch');progress(35,'Reading original flash (2 of 2)…');const b=await loader.readFlash(0,16777216);const hash=await sha(a);if(b.length!==a.length||await sha(b)!==hash)throw Error('Backup verification mismatch');backupURL=URL.createObjectURL(new Blob([a],{type:'application/octet-stream'}));$('backupLink').href=backupURL;$('backupLink').download='HachiMiner-original-'+hash.slice(0,12)+'.bin';$('backupLink').hidden=false;$('backupConfirm').hidden=false;$('skip').checked=false;backed=true;progress(100,'Backup verified. Download and save it privately; it may contain credentials. SHA-256: '+hash);}catch(e){progress(0,'Backup failed: '+e.message+' Disconnect and retry.');verified=false;await close();message('Backup failed; no firmware written. Reconnect to retry.');}finally{busy=false;state();}}
-async function install(){if(busy||!verified||!(backed?$('saved').checked:$('skip').checked))return;busy=true;state();let written=false;try{for(let i=0;i<files.length;i++){if(await sha(files[i].data)!==parts[i][3])throw Error('Image hash changed');}progress(0,'Writing firmware — keep USB connected.');written=true;await loader.writeFlash({fileArray:files,flashSize:'keep',flashMode:'keep',flashFreq:'keep',eraseAll:false,compress:true,reportProgress:(i,w,t)=>progress(Math.floor((i+w/t)/files.length*75),'Writing '+parts[i][0]+'…')});for(let i=0;i<parts.length;i++){const [name,addr,size,hash]=parts[i];progress(75+Math.floor(i/parts.length*24),'Verifying readback: '+name);const data=await loader.readFlash(addr,size);if(data.length!==size||await sha(data)!==hash)throw Error('Readback verification failed: '+name);}progress(100,'All four firmware images verified.');try{await loader.after('hard_reset');}catch(e){log('Automatic reset unavailable; reconnect manually. '+e+'\n');}await close();$('finish').hidden=false;message('Installation verified. Reconnect and follow step 3.');}catch(e){await close();message('Stopped: '+e.message+(written?' — firmware may be partially written. Re-enter bootloader and retry; do not erase.':' — no firmware written.'));}finally{busy=false;state();}}
+async function install(){
+ if(busy||!verified||!available||!(backed?$('saved').checked:$('skip').checked))return;
+ busy=true;state();let destructive=false;
+ try{
+  await cleanFlash({loader,files,parts,sha,progress,onErase:()=>{destructive=true;}});
+  progress(100,'Full flash erase and all four firmware images verified.');
+  try{await loader.after('hard_reset');}catch(e){log('Automatic reset unavailable; reconnect manually. '+e+'\n');}
+  await close();$('finish').hidden=false;message('Clean installation verified. Reconnect and configure from scratch.');
+ }catch(e){await close();message('Stopped: '+e.message+(destructive?' — flash may be blank or partially written. Re-enter bootloader and retry the clean installation.':' — no flash erase or write was attempted.'));}
+ finally{busy=false;state();}
+}
 async function selectCandidate(getZip){
  if(busy||verified)return;
  busy=true;available=false;candidate=true;files=[];state();$('finish').hidden=true;
@@ -51,10 +64,28 @@ async function selectCandidate(getZip){
 }
 $('fetchExperimental').addEventListener('click',()=>selectCandidate(async()=>{
  message('Downloading experimental firmware from GitHub…');
- const res=await fetch('experimental/e1354c2.zip',{cache:'no-cache'});
+ const res=await fetch(assetURL('experimental/e1354c2.zip'),{cache:'no-store'});
  if(!res.ok)throw Error('Experimental firmware unavailable (HTTP '+res.status+')');
  return await res.blob();
 }));
 $('testZip').addEventListener('change',()=>{const file=$('testZip').files[0];if(file)selectCandidate(async()=>file);});
 $('useDefault').addEventListener('click',()=>{if(!busy&&!verified)prepare();});
-$('model').addEventListener('change',state);$('skip').addEventListener('change',state);$('saved').addEventListener('change',state);$('connect').addEventListener('click',connect);$('backup').addEventListener('click',backup);$('install').addEventListener('click',install);$('disconnect').addEventListener('click',async()=>{await close();message('Disconnected. Reconnect normally to exit download mode.');});window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue='';}});prepare();
+$('model').addEventListener('change',state);$('skip').addEventListener('change',state);$('saved').addEventListener('change',state);$('connect').addEventListener('click',connect);$('backup').addEventListener('click',backup);$('install').addEventListener('click',install);$('disconnect').addEventListener('click',async()=>{await close();message('Disconnected. Reconnect normally to exit download mode.');});window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue='';}});
+let checkingVersion=false;
+async function checkVersion(){
+ if(checkingVersion||busy||verified||!$('finish').hidden)return false;
+ checkingVersion=true;
+ try{
+  const res=await fetch('site-version.json?check='+Date.now(),{cache:'no-store'});
+  if(!res.ok)return false;
+  const next=(await res.json()).build;
+  if(!/^[0-9a-f]{40}-[0-9]+-[0-9]+$/.test(next)||next===BUILD||busy||verified||!$('finish').hidden)return false;
+  const url=new URL(location.href);
+  if(url.searchParams.get('v')===next)return false;
+  url.searchParams.set('v',next);message('New installer available. Loading automatically…');location.replace(url.href);return true;
+ }catch(e){return false;}finally{checkingVersion=false;}
+}
+(async()=>{if(!await checkVersion())await prepare();})();
+setInterval(()=>{if(document.visibilityState==='visible')void checkVersion();},30000);
+window.addEventListener('focus',()=>void checkVersion());
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void checkVersion();});
