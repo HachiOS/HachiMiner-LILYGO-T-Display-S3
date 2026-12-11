@@ -25,8 +25,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p site/firmware site/vendor site/licenses
-          cp web-installer/{index.html,style.css,app.js} site/
+          cp web-installer/{index.html,style.css,app.js,candidate.js} site/
           node --input-type=module --check < site/app.js
+          node --input-type=module --check < site/candidate.js
           curl --fail --location --silent --show-error 'https://github.com/HachiOS/HachiMiner-LILYGO-T-Display-S3/releases/download/v0.1.0-beta.1/HachiOS-S3-v0.1.0-beta.1-firmware-STAGED.zip' -o firmware.zip
           echo 'd45e2438b4440b38828e34b18bfdc4a8f8e914f7c8eb83f55317eee67ea69691  firmware.zip' | sha256sum -c -
           unzip -q firmware.zip -d extracted
