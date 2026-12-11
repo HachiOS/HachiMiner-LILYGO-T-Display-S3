@@ -12,7 +12,7 @@ let parts=originalParts, candidate=false;
 let files=[], transport, loader, port, busy=false, verified=false, backed=false, backupURL, available=false;
 function log(s){const node=$('log');node.textContent=(node.textContent+s).slice(-30000);}
 const terminal={clean(){ $('log').textContent=''; },writeLine(s){log(s+'\n');},write(s){log(s);}};
-function state(){ $('testZip').disabled=busy||verified||!isSecureContext||!navigator.serial; $('useDefault').disabled=busy||verified||!candidate; $('connect').disabled=busy||!available||!$('model').checked||verified; $('model').disabled=busy||verified; $('backup').disabled=busy||!verified||backed; $('skip').disabled=busy||backed; $('saved').disabled=busy; $('disconnect').disabled=busy||!verified; $('install').disabled=busy||!verified||!(backed?$('saved').checked:$('skip').checked);}
+function state(){ $('fetchExperimental').disabled=busy||verified||!isSecureContext||!navigator.serial; $('testZip').disabled=busy||verified||!isSecureContext||!navigator.serial; $('useDefault').disabled=busy||verified||!candidate; $('connect').disabled=busy||!available||!$('model').checked||verified; $('model').disabled=busy||verified; $('backup').disabled=busy||!verified||backed; $('skip').disabled=busy||backed; $('saved').disabled=busy; $('disconnect').disabled=busy||!verified; $('install').disabled=busy||!verified||!(backed?$('saved').checked:$('skip').checked);}
 function message(s){$('status').textContent=s;}
 function progress(p,s){$('progress').value=p;$('progressText').textContent=s;}
 async function close(){try{if(transport&&port?.readable)await transport.disconnect();}catch(e){log('Disconnect: '+e+'\n');}transport=loader=port=undefined;verified=false;backed=false;$('saved').checked=false;$('skip').checked=false;$('ready').hidden=true;$('backupConfirm').hidden=true;$('backupLink').hidden=true;if(backupURL){URL.revokeObjectURL(backupURL);backupURL=undefined;}state();}
@@ -36,18 +36,25 @@ async function connect(){busy=true;state();$('finish').hidden=true;try{
  }catch(e){await close();message('Stopped: '+e.message+' No firmware written. Reconnect normally if needed.');}finally{busy=false;state();}}
 async function backup(){busy=true;state();try{progress(0,'Reading original flash (1 of 2)…');const a=await loader.readFlash(0,16777216);if(a.length!==16777216)throw Error('Backup size mismatch');progress(35,'Reading original flash (2 of 2)…');const b=await loader.readFlash(0,16777216);const hash=await sha(a);if(b.length!==a.length||await sha(b)!==hash)throw Error('Backup verification mismatch');backupURL=URL.createObjectURL(new Blob([a],{type:'application/octet-stream'}));$('backupLink').href=backupURL;$('backupLink').download='HachiMiner-original-'+hash.slice(0,12)+'.bin';$('backupLink').hidden=false;$('backupConfirm').hidden=false;$('skip').checked=false;backed=true;progress(100,'Backup verified. Download and save it privately; it may contain credentials. SHA-256: '+hash);}catch(e){progress(0,'Backup failed: '+e.message+' Disconnect and retry.');verified=false;await close();message('Backup failed; no firmware written. Reconnect to retry.');}finally{busy=false;state();}}
 async function install(){if(busy||!verified||!(backed?$('saved').checked:$('skip').checked))return;busy=true;state();let written=false;try{for(let i=0;i<files.length;i++){if(await sha(files[i].data)!==parts[i][3])throw Error('Image hash changed');}progress(0,'Writing firmware — keep USB connected.');written=true;await loader.writeFlash({fileArray:files,flashSize:'keep',flashMode:'keep',flashFreq:'keep',eraseAll:false,compress:true,reportProgress:(i,w,t)=>progress(Math.floor((i+w/t)/files.length*75),'Writing '+parts[i][0]+'…')});for(let i=0;i<parts.length;i++){const [name,addr,size,hash]=parts[i];progress(75+Math.floor(i/parts.length*24),'Verifying readback: '+name);const data=await loader.readFlash(addr,size);if(data.length!==size||await sha(data)!==hash)throw Error('Readback verification failed: '+name);}progress(100,'All four firmware images verified.');try{await loader.after('hard_reset');}catch(e){log('Automatic reset unavailable; reconnect manually. '+e+'\n');}await close();$('finish').hidden=false;message('Installation verified. Reconnect and follow step 3.');}catch(e){await close();message('Stopped: '+e.message+(written?' — firmware may be partially written. Re-enter bootloader and retry; do not erase.':' — no firmware written.'));}finally{busy=false;state();}}
-$('testZip').addEventListener('change',async()=>{
- const file=$('testZip').files[0];if(!file||busy||verified)return;
+async function selectCandidate(getZip){
+ if(busy||verified)return;
  busy=true;available=false;candidate=true;files=[];state();$('finish').hidden=true;
- $('selectedFirmware').textContent='Verifying private candidate e1354c2…';
+ $('selectedFirmware').textContent='Verifying candidate e1354c2…';
  try{
- const result=await unpackCandidate(file);
+ const result=await unpackCandidate(await getZip());
  parts=result.parts;files=result.files;available=true;
  $('selectedFirmware').textContent='EXPERIMENTAL TEST BUILD e1354c2 — branding + Stratum diagnostics';
  $('setupSSID').textContent='HachiMiner-2.4G';$('workerHint').hidden=false;
- message('Private test ZIP verified. Connect the spare board.');
- }catch(e){message('Test ZIP rejected: '+e.message+' — select the correct ZIP or use original firmware.');$('selectedFirmware').textContent='Test firmware not loaded';}
+ message('Test firmware verified. Connect the spare board.');
+ }catch(e){message('Test firmware rejected: '+e.message+' — retry, select the local ZIP or use original firmware.');$('selectedFirmware').textContent='Test firmware not loaded';}
  finally{busy=false;$('testZip').value='';state();}
-});
+}
+$('fetchExperimental').addEventListener('click',()=>selectCandidate(async()=>{
+ message('Downloading experimental firmware from GitHub…');
+ const res=await fetch('experimental/e1354c2.zip',{cache:'no-cache'});
+ if(!res.ok)throw Error('Experimental firmware unavailable (HTTP '+res.status+')');
+ return await res.blob();
+}));
+$('testZip').addEventListener('change',()=>{const file=$('testZip').files[0];if(file)selectCandidate(async()=>file);});
 $('useDefault').addEventListener('click',()=>{if(!busy&&!verified)prepare();});
 $('model').addEventListener('change',state);$('skip').addEventListener('change',state);$('saved').addEventListener('change',state);$('connect').addEventListener('click',connect);$('backup').addEventListener('click',backup);$('install').addEventListener('click',install);$('disconnect').addEventListener('click',async()=>{await close();message('Disconnected. Reconnect normally to exit download mode.');});window.addEventListener('beforeunload',e=>{if(busy){e.preventDefault();e.returnValue='';}});prepare();

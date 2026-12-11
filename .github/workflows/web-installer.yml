@@ -10,6 +10,10 @@ on:
         description: 'Deploy experimental web installer to GitHub Pages (after review)'
         type: boolean
         default: false
+      publish_experimental:
+        description: 'Include public experimental firmware (only after redistribution review)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -53,6 +57,29 @@ jobs:
           if test -f package/NOTICE; then cp package/NOTICE site/licenses/; fi
           printf '<!doctype html><meta charset=utf-8><title>Flasher notices</title><h1>Espressif esptool-js 0.7.1</h1><p>Apache-2.0. See <a href="https://github.com/espressif/esptool-js/tree/v0.7.1">upstream source and license</a>. Bundled dependency review pending.</p>' > site/licenses/index.html
           touch site/.nojekyll
+      - name: Retrieve and verify exact experimental artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy_preview && inputs.publish_experimental && github.ref == 'refs/heads/main'
+        env:
+          ARTIFACT_READ_TOKEN: ${{ secrets.HACHI_ARTIFACT_READ_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$ARTIFACT_READ_TOKEN" || { echo 'Missing HACHI_ARTIFACT_READ_TOKEN (private repository Actions read permission)'; exit 1; }
+          mkdir -p site/experimental
+          curl --fail --silent --show-error --location --retry 2 \
+            -H "Authorization: Bearer $ARTIFACT_READ_TOKEN" \
+            -H 'Accept: application/vnd.github+json' \
+            'https://api.github.com/repos/HachiOS/HachiOS-mini/actions/artifacts/16472896698/zip' \
+            -o site/experimental/e1354c2.zip
+          echo 'f644298b919d96301e28a9ee535b64b6a92bcd973ffdb5f9f17a9878fb524c7a  site/experimental/e1354c2.zip' | sha256sum -c -
+          node --input-type=module <<'JS'
+          import { readFile } from 'node:fs/promises';
+          import { unpackCandidate } from './site/candidate.js';
+          const result = await unpackCandidate(new Blob([await readFile('site/experimental/e1354c2.zip')]));
+          if(result.parts.length !== 4) throw Error('Unexpected flash layout');
+          console.log('Exact candidate archive and four image hashes verified');
+          JS
+          sed -i 's/id="experimentalChannel" hidden/id="experimentalChannel"/' site/index.html
       - uses: actions/upload-artifact@v4
         with:
           name: hachiminer-web-preview

@@ -1,0 +1,9 @@
+# Experimental firmware channel
+
+The normal installer continues to serve the original v0.1.0-beta.1 firmware. A manual Pages deployment can optionally include the exact successful e1354c2 candidate from private Actions artifact 16472896698. This candidate is not a qualified release. Public distribution requires review of the corresponding source, LGPL relink materials, notices and artwork provenance. Do not enable publish_experimental until that review is complete. The local ZIP fallback is available independently.
+
+One-time setup: create a fine-grained GitHub personal access token owned by HachiOS with access only to HachiOS-mini and Actions: Read-only. If the repository is owned by an organization, select the correct resource owner and obtain approval where required. Store it in the public installer repository under Settings / Secrets and variables / Actions / New repository secret named HACHI_ARTIFACT_READ_TOKEN. Never paste it into a chat, file, URL or browser. Use a short expiry and rotate/revoke when no longer needed.
+
+After distribution clearance, run Web installer preview on main with deploy_preview and publish_experimental enabled. The runner downloads the pinned private artifact, checks its SHA-256, and exercises the same archive parser that the browser uses. Only the ZIP and static website are deployed; no token or private repository source is copied. The site exposes the experimental option only when the verified artifact is present. Uncheck publish_experimental on a later deployment to remove the experimental channel from the current site; previously downloaded copies cannot be recalled. A failed download or verification prevents deployment. The ZIP is publicly accessible once deployed.
+
+Future candidates require explicit promotion: change the pinned artifact ID, digest, size, commit labels and archive path, then deploy after verification and distribution review. Artifacts expire; no automatic unreviewed promotion.
